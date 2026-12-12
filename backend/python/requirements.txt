@@ -1,0 +1,26 @@
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+sqlalchemy==2.0.35
+asyncpg==0.29.0
+psycopg2-binary==2.9.9
+httpx==0.27.2
+pydantic==2.9.2
+pydantic-settings==2.5.2
+python-dotenv==1.0.1
+
+# Fase 2 — Data Ingestion & ETL
+yfinance==0.2.43
+pandas==2.2.3
+pyarrow==17.0.0
+duckdb==1.1.1
+elasticsearch==8.14.0
+feedparser==6.0.11
+praw==7.8.1
+
+# NLP / ML (Fase 3)
+# torch==2.4.1
+# transformers==4.44.2
+# sentence-transformers==3.0.1
+
+# Ollama / LLM (Fase 4)
+# ollama==0.3.3

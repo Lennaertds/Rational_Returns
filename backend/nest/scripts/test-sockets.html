@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PaperTrader — Demo Dashboard</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        :root {
+            --bg: #0f1117;
+            --surface: #1a1d27;
+            --border: #2a2d3a;
+            --accent: #00d4aa;
+            --accent-dim: rgba(0, 212, 170, 0.12);
+            --red: #ff4d6d;
+            --red-dim: rgba(255, 77, 109, 0.12);
+            --text: #e2e8f0;
+            --text-muted: #718096;
+            --radius: 12px;
+            --shadow: 0 4px 24px rgba(0,0,0,0.4);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 0 0 60px;
+        }
+
+        /* ── Header ── */
+        header {
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            padding: 16px 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        .logo { display: flex; align-items: center; gap: 10px; }
+        .logo svg { color: var(--accent); }
+        .logo h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.5px; }
+        .logo span { color: var(--accent); }
+
+        #ws-status {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 0.8rem; font-weight: 500;
+            padding: 6px 14px; border-radius: 20px;
+            background: var(--red-dim); color: var(--red);
+            transition: all 0.3s;
+        }
+        #ws-status.online { background: var(--accent-dim); color: var(--accent); }
+        .dot {
+            width: 8px; height: 8px; border-radius: 50%;
+            background: currentColor;
+        }
+        .dot.pulse { animation: pulse 1.5s infinite; }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; } 50% { opacity: 0.3; }
+        }
+
+        /* ── Main grid ── */
+        main {
+            max-width: 1100px;
+            margin: 32px auto;
+            padding: 0 24px;
+            display: grid;
+            grid-template-columns: 340px 1fr;
+            gap: 24px;
+        }
+        @media (max-width: 768px) {
+            main { grid-template-columns: 1fr; }
+        }
+
+        /* ── Card ── */
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            overflow: hidden;
+        }
+        .card-header {
+            padding: 18px 22px;
+            border-bottom: 1px solid var(--border);
+            display: flex; align-items: center; gap: 10px;
+        }
+        .card-header h2 { font-size: 1rem; font-weight: 600; }
+        .card-header .badge {
+            margin-left: auto;
+            font-size: 0.7rem; font-weight: 600;
+            padding: 3px 10px; border-radius: 20px;
+            background: var(--accent-dim); color: var(--accent);
+        }
+        .card-body { padding: 22px; }
+        .icon { font-size: 1.1rem; }
+
+        /* ── Forms ── */
+        .form-group { margin-bottom: 14px; }
+        label {
+            display: block;
+            font-size: 0.78rem; font-weight: 500;
+            color: var(--text-muted);
+            margin-bottom: 6px;
+            text-transform: uppercase; letter-spacing: 0.5px;
+        }
+        input[type="email"],
+        input[type="password"],
+        input[type="file"] {
+            width: 100%;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 10px 14px;
+            color: var(--text);
+            font-size: 0.9rem;
+            transition: border-color 0.2s;
+            outline: none;
+        }
+        input:focus { border-color: var(--accent); }
+        input[type="file"] { padding: 8px 14px; cursor: pointer; }
+        input[type="file"]::-webkit-file-upload-button {
+            background: var(--accent-dim);
+            color: var(--accent);
+            border: none;
+            padding: 6px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            margin-right: 10px;
+        }
+
+        .btn {
+            width: 100%;
+            padding: 11px;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.9rem; font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            margin-top: 4px;
+        }
+        .btn-primary {
+            background: var(--accent);
+            color: #0f1117;
+        }
+        .btn-primary:hover { filter: brightness(1.1); }
+        .btn-secondary {
+            background: var(--border);
+            color: var(--text-muted);
+        }
+        .btn-secondary:hover { background: #3a3d4a; color: var(--text); }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        /* ── User profile widget ── */
+        #user-profile { display: none; }
+        .profile-row {
+            display: flex; align-items: center; gap: 14px;
+            margin-bottom: 18px;
+            padding: 14px;
+            background: var(--bg);
+            border-radius: 8px;
+            border: 1px solid var(--border);
+        }
+        .avatar-img {
+            width: 52px; height: 52px; border-radius: 50%;
+            object-fit: cover;
+            border: 2px solid var(--accent);
+            background: var(--border);
+        }
+        .profile-info { flex: 1; }
+        .profile-name { font-weight: 600; font-size: 0.95rem; }
+        .profile-email { font-size: 0.78rem; color: var(--text-muted); margin-top: 2px; }
+        .role-badge {
+            font-size: 0.68rem; font-weight: 700; text-transform: uppercase;
+            padding: 2px 8px; border-radius: 4px;
+            background: var(--accent-dim); color: var(--accent);
+        }
+
+        /* ── Alert ── */
+        .alert {
+            font-size: 0.82rem;
+            padding: 10px 14px;
+            border-radius: 8px;
+            margin-top: 12px;
+            display: none;
+        }
+        .alert-error { background: var(--red-dim); color: var(--red); display: block; }
+        .alert-success { background: var(--accent-dim); color: var(--accent); display: block; }
+
+        /* ── Stock ticker ── */
+        .ticker-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 12px;
+        }
+        .stock-card {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 16px;
+            transition: border-color 0.3s, transform 0.2s;
+        }
+        .stock-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+        .stock-ticker { font-size: 1rem; font-weight: 700; color: var(--accent); }
+        .stock-name { font-size: 0.75rem; color: var(--text-muted); margin: 4px 0; }
+        .stock-price { font-size: 1.4rem; font-weight: 700; margin-top: 8px; }
+        .stock-change {
+            font-size: 0.78rem; font-weight: 500;
+            margin-top: 4px;
+        }
+        .stock-change.up { color: var(--accent); }
+        .stock-change.down { color: var(--red); }
+        .stock-time { font-size: 0.7rem; color: var(--text-muted); margin-top: 6px; }
+
+        .ticker-empty {
+            grid-column: 1 / -1;
+            text-align: center;
+            padding: 40px;
+            color: var(--text-muted);
+            font-size: 0.88rem;
+        }
+
+        /* ── Divider ── */
+        .divider {
+            border: none;
+            border-top: 1px solid var(--border);
+            margin: 20px 0;
+        }
+
+        /* ── Info chips ── */
+        .tech-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+        .chip {
+            font-size: 0.72rem; font-weight: 500;
+            padding: 4px 10px; border-radius: 6px;
+            background: var(--accent-dim); color: var(--accent);
+            border: 1px solid rgba(0, 212, 170, 0.2);
+        }
+
+        /* ── Footer ── */
+        footer {
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.78rem;
+            padding: 24px;
+            border-top: 1px solid var(--border);
+            margin-top: 32px;
+        }
+        footer a { color: var(--accent); text-decoration: none; }
+        footer a:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+
+<!-- ── Header ── -->
+<header>
+    <div class="logo">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+            <polyline points="16 7 22 7 22 13"></polyline>
+        </svg>
+        <h1>Paper<span>Trader</span> <small style="font-weight:400;color:var(--text-muted);font-size:0.7rem">Demo Dashboard</small></h1>
+    </div>
+    <div id="ws-status">
+        <div class="dot"></div>
+        <span id="ws-label">Offline</span>
+    </div>
+</header>
+
+<!-- ── Main ── -->
+<main>
+
+    <!-- ── Left column: Auth + Avatar ── -->
+    <div style="display:flex;flex-direction:column;gap:24px;">
+
+        <!-- Login card -->
+        <div class="card">
+            <div class="card-header">
+                <span class="icon">🔐</span>
+                <h2>Authenticatie</h2>
+                <span class="badge" id="auth-badge">Uitgelogd</span>
+            </div>
+            <div class="card-body">
+
+                <!-- Login form -->
+                <div id="login-form">
+                    <div class="form-group">
+                        <label>E-mailadres</label>
+                        <input type="email" id="email" value="test@admin.com" placeholder="email@example.com">
+                    </div>
+                    <div class="form-group">
+                        <label>Wachtwoord</label>
+                        <input type="password" id="password" value="password1234" placeholder="••••••••">
+                    </div>
+                    <button class="btn btn-primary" onclick="login()">Inloggen</button>
+                    <div id="login-error" class="alert"></div>
+                </div>
+
+                <!-- User profile (visible when logged in) -->
+                <div id="user-profile">
+                    <div class="profile-row">
+                        <img id="avatar-preview" class="avatar-img" src="" alt="avatar" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22><circle cx=%2220%22 cy=%2220%22 r=%2220%22 fill=%22%232a2d3a%22/><text x=%2220%22 y=%2226%22 text-anchor=%22middle%22 fill=%22%2300d4aa%22 font-size=%2218%22>?</text></svg>'">
+                        <div class="profile-info">
+                            <div class="profile-name" id="profile-name">—</div>
+                            <div class="profile-email" id="profile-email">—</div>
+                            <span class="role-badge" id="profile-role">—</span>
+                        </div>
+                    </div>
+                    <button class="btn btn-secondary" onclick="logout()">Uitloggen</button>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Avatar upload card -->
+        <div class="card">
+            <div class="card-header">
+                <span class="icon">🖼️</span>
+                <h2>Avatar Upload</h2>
+                <span class="badge">Multer / ServeStatic</span>
+            </div>
+            <div class="card-body">
+                <p style="font-size:0.82rem;color:var(--text-muted);margin-bottom:16px;">
+                    Upload een profielfoto (PNG/JPG, max 2 MB). De server slaat deze op onder <code style="color:var(--accent)">/uploads/avatars/</code> en serveert ze statisch.
+                </p>
+                <div class="form-group">
+                    <label>Afbeelding kiezen</label>
+                    <input type="file" id="avatar-file" accept="image/*">
+                </div>
+                <button class="btn btn-primary" onclick="uploadAvatar()" id="upload-btn" disabled>Uploaden</button>
+                <div id="upload-alert" class="alert"></div>
+
+                <hr class="divider">
+                <p style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;">Seed-avatars (altijd beschikbaar):</p>
+                <div style="display:flex;gap:16px;">
+                    <div style="text-align:center;">
+                        <img src="/uploads/avatars/Goofy.png" width="56" style="border-radius:50%;border:2px solid var(--border);" alt="Goofy" onerror="this.style.display='none'">
+                        <p style="font-size:0.7rem;color:var(--text-muted);margin-top:4px;">Goofy</p>
+                    </div>
+                    <div style="text-align:center;">
+                        <img src="/uploads/avatars/Mickey_Mouse.png" width="56" style="border-radius:50%;border:2px solid var(--border);" alt="Mickey" onerror="this.style.display='none'">
+                        <p style="font-size:0.7rem;color:var(--text-muted);margin-top:4px;">Mickey</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ── Right column: Live ticker ── -->
+    <div style="display:flex;flex-direction:column;gap:24px;">
+
+        <div class="card">
+            <div class="card-header">
+                <span class="icon">📡</span>
+                <h2>Live Stock Ticker</h2>
+                <span class="badge">WebSocket / Socket.io</span>
+            </div>
+            <div class="card-body">
+                <p style="font-size:0.82rem;color:var(--text-muted);margin-bottom:20px;">
+                    De <code style="color:var(--accent)">StockService</code> simuleert elke 2 seconden marktactiviteit en pusht updates via het <code style="color:var(--accent)">stockPriceUpdate</code> event. Prijzen worden ook periodiek gesynchroniseerd met de externe Finnhub API.
+                </p>
+                <div class="ticker-grid" id="stock-list">
+                    <div class="ticker-empty">⏳ Wacht op WebSocket-verbinding…</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <span class="icon">ℹ️</span>
+                <h2>Over dit dashboard</h2>
+            </div>
+            <div class="card-body">
+                <p style="font-size:0.82rem;color:var(--text-muted);line-height:1.6;margin-bottom:16px;">
+                    Deze pagina is een minimalistische demo-frontend die de drie extra technologieën van de <strong style="color:var(--text)">PaperTrader back-end</strong> demonstreert. Ze wordt door de NestJS-server zelf geserveerd als statisch bestand onder de <code style="color:var(--accent)">/scripts/</code> prefix, en maakt API-calls naar <strong style="color:var(--text)">dezelfde origin</strong> — hierdoor zijn er geen CORS-problemen.
+                </p>
+                <div class="tech-chips">
+                    <span class="chip">WebSockets (Socket.io)</span>
+                    <span class="chip">REST Auth (JWT)</span>
+                    <span class="chip">Multer File Upload</span>
+                    <span class="chip">ServeStaticAssets</span>
+                    <span class="chip">Externe API (Finnhub)</span>
+                    <span class="chip">CORS via ConfigService</span>
+                </div>
+                <hr class="divider">
+                <p style="font-size:0.78rem;color:var(--text-muted);">
+                    Volledige API-documentatie beschikbaar op
+                    <a href="/docs" target="_blank">/docs</a> (Swagger UI).
+                </p>
+            </div>
+        </div>
+
+    </div>
+</main>
+
+<footer>
+    PaperTrader &mdash; Web Services Examenopdracht &mdash; Lennaert De Schepper &mdash;
+    <a href="/docs" target="_blank">Swagger Docs</a>
+</footer>
+
+<script>
+    /* ══ State ══ */
+    let jwt = localStorage.getItem('pt_token') || null;
+    const API = window.location.origin + '/api';
+    const prevPrices = {};
+
+    /* ══ WebSocket ══ */
+    const socket = io(window.location.origin, { transports: ['websocket'], path: '/socket.io' });
+    const wsStatus = document.getElementById('ws-status');
+    const wsLabel  = document.getElementById('ws-label');
+
+    socket.on('connect', () => {
+        wsStatus.classList.add('online');
+        wsLabel.textContent = 'Live';
+        wsStatus.querySelector('.dot').classList.add('pulse');
+    });
+    socket.on('disconnect', () => {
+        wsStatus.classList.remove('online');
+        wsLabel.textContent = 'Offline';
+        wsStatus.querySelector('.dot').classList.remove('pulse');
+    });
+    socket.on('stockPriceUpdate', (data) => {
+        const list = document.getElementById('stock-list');
+        if (!Array.isArray(data) || data.length === 0) return;
+
+        list.innerHTML = '';
+        data.forEach(stock => {
+            const prev = prevPrices[stock.ticker];
+            const price = stock.newPrice ?? stock.currentPrice ?? 0;
+            const change = prev ? ((price - prev) / prev * 100) : 0;
+            prevPrices[stock.ticker] = price;
+
+            const card = document.createElement('div');
+            card.className = 'stock-card';
+            card.innerHTML = `
+                <div class="stock-ticker">${stock.ticker}</div>
+                <div class="stock-name">${stock.name ?? ''}</div>
+                <div class="stock-price">€ ${(price / 100).toFixed(2)}</div>
+                <div class="stock-change ${change >= 0 ? 'up' : 'down'}">
+                    ${change >= 0 ? '▲' : '▼'} ${Math.abs(change).toFixed(3)}%
+                </div>
+                <div class="stock-time">${new Date(stock.timestamp ?? Date.now()).toLocaleTimeString('nl-BE')}</div>
+            `;
+            list.appendChild(card);
+        });
+    });
+
+    /* ══ Auth helpers ══ */
+    function setAlert(id, msg, type) {
+        const el = document.getElementById(id);
+        el.className = 'alert alert-' + type;
+        el.textContent = msg;
+        if (type === 'success') setTimeout(() => el.className = 'alert', 3000);
+    }
+
+    async function fetchMe(token) {
+        const res = await fetch(`${API}/users/me`, {
+            headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new Error('Ongeldig token');
+        return res.json();
+    }
+
+    function showProfile(user) {
+        document.getElementById('login-form').style.display = 'none';
+        document.getElementById('user-profile').style.display = 'block';
+        document.getElementById('auth-badge').textContent = 'Ingelogd';
+        document.getElementById('auth-badge').style.background = 'var(--accent-dim)';
+        document.getElementById('profile-name').textContent =
+            `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || user.email;
+        document.getElementById('profile-email').textContent = user.email;
+        document.getElementById('profile-role').textContent = (user.roles ?? ['user']).join(', ');
+        const avatarSrc = user.avatarUrl
+            ? (user.avatarUrl.startsWith('http') ? user.avatarUrl : `${window.location.origin}${user.avatarUrl}`)
+            : '';
+        document.getElementById('avatar-preview').src = avatarSrc;
+        document.getElementById('upload-btn').disabled = false;
+    }
+
+    function showLoginForm() {
+        document.getElementById('login-form').style.display = 'block';
+        document.getElementById('user-profile').style.display = 'none';
+        document.getElementById('auth-badge').textContent = 'Uitgelogd';
+        document.getElementById('auth-badge').style.background = '';
+        document.getElementById('upload-btn').disabled = true;
+    }
+
+    async function login() {
+        const email    = document.getElementById('email').value;
+        const password = document.getElementById('password').value;
+        try {
+            const res = await fetch(`${API}/auth/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, password }),
+            });
+            if (!res.ok) { setAlert('login-error', 'Inloggen mislukt. Controleer je gegevens.', 'error'); return; }
+            const data = await res.json();
+            jwt = data.token ?? data.access_token ?? data.accessToken;
+            localStorage.setItem('pt_token', jwt);
+            document.getElementById('login-error').className = 'alert';
+            const user = await fetchMe(jwt);
+            showProfile(user);
+        } catch (e) {
+            setAlert('login-error', 'Verbindingsfout: ' + e.message, 'error');
+        }
+    }
+
+    function logout() {
+        jwt = null;
+        localStorage.removeItem('pt_token');
+        showLoginForm();
+    }
+
+    /* ══ Avatar upload ══ */
+    async function uploadAvatar() {
+        if (!jwt) { setAlert('upload-alert', 'Log eerst in.', 'error'); return; }
+        const file = document.getElementById('avatar-file').files[0];
+        if (!file) { setAlert('upload-alert', 'Selecteer een bestand.', 'error'); return; }
+
+        const form = new FormData();
+        form.append('file', file);
+        try {
+            const res = await fetch(`${API}/users/me/avatar`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${jwt}` },
+                body: form,
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                setAlert('upload-alert', err.message ?? `Upload mislukt (${res.status})`, 'error');
+                return;
+            }
+            const user = await res.json();
+            const src = user.avatarUrl?.startsWith('http')
+                ? user.avatarUrl
+                : `${window.location.origin}${user.avatarUrl}`;
+            document.getElementById('avatar-preview').src = src + '?t=' + Date.now();
+            setAlert('upload-alert', '✅ Avatar bijgewerkt!', 'success');
+        } catch (e) {
+            setAlert('upload-alert', 'Fout: ' + e.message, 'error');
+        }
+    }
+
+    /* ══ Restore session on load ══ */
+    (async () => {
+        if (jwt) {
+            try { const user = await fetchMe(jwt); showProfile(user); }
+            catch { logout(); }
+        }
+    })();
+</script>
+</body>
+</html>

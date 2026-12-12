@@ -1,0 +1,110 @@
+{
+  "name": "frontendweb-2526-deschepperlennaert",
+  "version": "1.0.0",
+  "description": "",
+  "author": "",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "nest build",
+    "start:dev": "nest start --watch",
+    "start:prod": "node dist/src/main",
+    "start": "nest start",
+    "db:generate": "env-cmd -f .env drizzle-kit generate",
+    "db:migrate": "env-cmd -f .env drizzle-kit migrate",
+    "db:migrate:test": "env-cmd -f .env.test drizzle-kit migrate",
+    "seed": "env-cmd -f .env -- ts-node -r tsconfig-paths/register src/drizzle/seed.ts",
+    "db:seed:test": "env-cmd -f .env.test -- ts-node -r tsconfig-paths/register src/drizzle/seed.ts",
+    "db:push": "env-cmd -f .env bash -c 'drizzle-kit push --url \"$CLI_DATABASE_URL\" --schema src/drizzle/schema.ts --dialect postgresql'",
+    "db:up": "tsx src/drizzle/migrate.ts",
+    "test": "NODE_ENV=test env-cmd -f .env.test jest --runInBand",
+    "test:cov": "NODE_ENV=test pnpm test --coverage",
+    "test:watch": "pnpm test --watch",
+    "test:e2e": "pnpm test --config ./jest-e2e.config.ts",
+    "test:e2e:cov": "pnpm db:test:up && pnpm test --config ./jest-e2e.config.ts --coverage && pnpm db:test:down",
+    "db:test:up": "docker compose -p papertrade_test -f docker-compose.test.yml --env-file .env.test up -d",
+    "db:test:down": "docker compose -p papertrade_test -f docker-compose.test.yml --env-file .env.test down -v",
+    "test:e2e:full": "pnpm db:test:up && pnpm test:e2e && pnpm db:test:down",
+    "prestart": "mkdir -p uploads/avatars",
+    "docker:up": "docker compose up --build",
+    "setup": "pnpm install && echo '\\n✅ Dependencies geïnstalleerd. Start de app met: pnpm docker:up\\nNa het opstarten kun je demo-data laden met: pnpm seed'"
+  },
+  "dependencies": {
+    "@nestjs/axios": "^4.0.1",
+    "@nestjs/common": "^11.1.9",
+    "@nestjs/config": "^4.0.2",
+    "@nestjs/core": "^11.1.9",
+    "@nestjs/jwt": "^11.0.1",
+    "@nestjs/platform-express": "^11.1.9",
+    "@nestjs/platform-socket.io": "^11.1.19",
+    "@nestjs/swagger": "^11.2.3",
+    "@nestjs/typeorm": "^11.0.0",
+    "@nestjs/schedule": "^5.0.1",
+    "@nestjs/websockets": "^11.1.19",
+    "argon2": "^0.44.0",
+    "axios": "^1.17.0",
+    "bcryptjs": "^3.0.3",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.3",
+    "config": "^4.1.1",
+    "dotenv": "^17.2.3",
+    "drizzle-kit": "latest",
+    "drizzle-orm": "^0.44.7",
+    "env-cmd": "^11.0.0",
+    "helmet": "^8.1.0",
+    "multer": "^2.1.1",
+    "nestjs-swagger-dto": "^3.8.5",
+    "pg": "^8.16.3",
+    "rxjs": "^7.8.2",
+    "socket.io": "^4.8.3",
+    "tsx": "^4.20.6",
+    "typeorm": "^0.3.27"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^10.4.9",
+    "@nestjs/schematics": "^10.2.3",
+    "@nestjs/testing": "^11.1.9",
+    "@testcontainers/postgresql": "^11.9.0",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/config": "^3.3.5",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.5",
+    "@types/jest": "^30.0.0",
+    "@types/multer": "^2.1.0",
+    "@types/node": "^24.10.1",
+    "@types/supertest": "^6.0.3",
+    "dotenv-cli": "^11.0.0",
+    "jest": "^30.2.0",
+    "source-map-support": "^0.5.21",
+    "supertest": "^7.1.4",
+    "testcontainers": "^11.9.0",
+    "ts-jest": "^29.4.5",
+    "ts-loader": "^9.5.4",
+    "ts-node": "^10.9.2",
+    "tsconfig-paths": "^4.2.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=20.x"
+  },
+  "jest": {
+    "moduleFileExtensions": [
+      "js",
+      "json",
+      "ts"
+    ],
+    "rootDir": "src",
+    "testRegex": ".*\\.spec\\.ts$",
+    "transform": {
+      "^.+\\.(t|j)s$": "ts-jest"
+    },
+    "collectCoverageFrom": [
+      "**/*.(t|j)s"
+    ],
+    "coverageDirectory": "../coverage",
+    "testEnvironment": "node",
+    "moduleNameMapper": {
+      "^src/(.*)$": "<rootDir>/$1"
+    }
+  }
+}

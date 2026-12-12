@@ -1,0 +1,556 @@
+# Rational Returns — Cursor Rules
+# LLM-referentiedocument: lees dit volledig voordat je code schrijft of aanpast.
+
+## PROJECTCONTEXT
+
+Rational Returns is een paper trading + AI investment intelligence platform.
+De codebase bestaat uit twee backends die samenwerken:
+
+- `backend/nest/`   → NestJS (TypeScript) — operationele kern: auth, users, bots, portfolios, transacties, watchlists, WebSockets
+- `backend/python/` → FastAPI (Python)   — AI/ML engine: FinBERT, RAG, Ollama/Llama 3, data pipelines
+- `frontend/`       → Next.js + React    — dashboard (nog niet gestart)
+
+**Communicatiepatroon:** Frontend praat enkel met NestJS. NestJS roept FastAPI aan voor AI-functionaliteit. FastAPI roept NestJS nooit actief aan.
+
+Sleutelbestanden:
+- `dossier.md`            → volledige technische architectuur
+- `backend/INTEGRATION.md` → API-contract NestJS ↔ FastAPI
+- `TODO.md`               → gefaseerde takenlijst
+
+---
+
+# SECTIE 1: NESTJS BACKEND (`backend/nest/`)
+
+## 1.1 Mappenstructuur — één entiteit = één map = één module
+
+Elke entiteit volgt exact dit patroon. Geen uitzonderingen.
+
+```
+src/
+  <entiteit>/
+    <entiteit>.controller.ts   ← HTTP-laag
+    <entiteit>.service.ts      ← domeinlogica-laag
+    <entiteit>.repository.ts   ← database-laag
+    <entiteit>.dto.ts          ← data transfer objects
+    <entiteit>.module.ts       ← module-definitie
+```
+
+Bestaande entiteiten: `auth`, `bot`, `portfolio`, `session`, `stock`, `transaction`, `user`, `watchlist`
+Te bouwen entiteiten: `reasoning`, `shock-events`
+
+Gedeelde bestanden:
+- `src/drizzle/schema.ts`         → enige source of truth voor de DB-structuur
+- `src/auth/guards/`              → globale guards
+- `src/auth/decorators/`          → `@CurrentUser()`, `@Public()`, `@Roles()`
+- `src/lib/`                      → globale filters (`HttpExceptionFilter`, `DrizzleQueryErrorFilter`)
+- `src/common/dto/pagination.dto.ts` → gedeelde DTO's
+
+## 1.2 Laagverantwoordelijkheden — strikte scheiding, nooit overschrijden
+
+### Controller (`<entiteit>.controller.ts`)
+
+VERANTWOORDELIJK VOOR:
+- Route-definities (`@Get`, `@Post`, `@Patch`, `@Delete`)
+- Swagger-decorators (`@ApiOperation`, `@ApiResponse`, `@ApiBearerAuth`)
+- Guards op route-niveau (`@Roles()`, `@Public()`)
+- De ingelogde user ophalen via `@CurrentUser()`
+- DTO's doorgeven aan de service
+- HTTP-statuscodes instellen (`@HttpCode`)
+
+NOOIT in een controller:
+- Domeinlogica of businessregels
+- Directe database-imports of Drizzle-code
+- `if`-statements voor eigendomscontroles
+- `try/catch` blokken (filters doen dit globaal)
+
+```typescript
+// ✅ CORRECT
+@Get(':id')
+@ApiOperation({ summary: 'Haal één bot op' })
+async findOne(
+  @CurrentUser() user: AuthUser,
+  @Param('id', ParseIntPipe) id: number,
+): Promise<BotResponseDto> {
+  return this.botService.findOne(user.userId, id);
+}
+
+// ❌ FOUT — domeinlogica in controller
+@Get(':id')
+async findOne(@Param('id') id: string) {
+  const bot = await this.botRepository.findById(+id);
+  if (!bot) throw new NotFoundException();
+  if (bot.userId !== req.user.id) throw new ForbiddenException();
+  return bot;
+}
+```
+
+### Service (`<entiteit>.service.ts`)
+
+VERANTWOORDELIJK VOOR:
+- Alle businessregels en domeinlogica
+- Ownership-checks: "is dit van de ingelogde user?"
+- Custom exceptions gooien: `NotFoundException`, `ForbiddenException`, `ConflictException`
+- Orkestreren van repository-calls
+- HTTP-calls naar FastAPI via `HttpService` (voor AI-functionaliteit)
+
+NOOIT in een service:
+- SQL, Drizzle-imports of directe DB-queries
+- `@Injectable()` zonder imports (vergeet de module-registratie niet)
+- HTTP request/response objecten (`Request`, `Response`)
+
+```typescript
+// ✅ CORRECT
+async findOne(userId: number, botId: number): Promise<BotResponseDto> {
+  const bot = await this.botRepository.findById(botId);
+  if (!bot) throw new NotFoundException('Bot niet gevonden');
+  if (bot.userId !== userId) throw new ForbiddenException('Geen toegang tot deze bot');
+  return this.toResponseDto(bot);
+}
+
+// ✅ CORRECT — private mapper-methode in service
+private toResponseDto(bot: BotRow): BotResponseDto {
+  return { id: bot.botId, name: bot.name, strategyType: bot.strategyType, isActive: bot.isActive };
+}
+```
+
+### Repository (`<entiteit>.repository.ts`)
+
+VERANTWOORDELIJK VOOR:
+- Alle Drizzle-queries (enige plek in de codebase waar Drizzle gebruikt wordt)
+- Mappen van DB-rijen naar domeinobjecten
+- JOINs via Drizzle `with: {}` syntax — nooit N+1 queries
+
+NOOIT in een repository:
+- Businesslogica of validaties
+- Exceptions gooien (retourneer `null` bij not found, laat service de fout gooien)
+- Andere repositories injecteren
+
+```typescript
+// ✅ CORRECT — JOIN via Drizzle relations
+async findByIdWithPortfolio(botId: number) {
+  return this.db.query.bots.findFirst({
+    where: eq(bots.botId, botId),
+    with: { portfolio: true },
+  });
+}
+
+// ❌ FOUT — N+1: aparte query per bot
+async findAllWithPortfolios(userId: number) {
+  const allBots = await this.db.select().from(bots).where(eq(bots.userId, userId));
+  for (const bot of allBots) {
+    bot.portfolio = await this.db.select().from(portfolios).where(eq(portfolios.botId, bot.botId));
+  }
+}
+```
+
+### DTO (`<entiteit>.dto.ts`)
+
+- **Request-DTO's** zijn classes met `class-validator` decorators
+- **Response-DTO's** zijn classes met `@ApiProperty` decorators
+- Naamgeving: `Create<X>RequestDto`, `Update<X>RequestDto`, `<X>ResponseDto`, `<X>ListResponseDto`
+- `Update`-DTO's hebben alle velden als `@IsOptional()`
+- Response-DTO's bevatten NOOIT `passwordHash` of andere interne velden
+
+```typescript
+// ✅ CORRECT naamgeving en structuur
+export class CreateBotRequestDto {
+  @ApiProperty({ example: 'AlphaBot' })
+  @IsString()
+  @IsNotEmpty()
+  name: string;
+}
+
+export class BotResponseDto {
+  @ApiProperty({ example: 1 })
+  botId: number;
+
+  @ApiProperty({ example: 'AlphaBot' })
+  name: string;
+}
+```
+
+### Module (`<entiteit>.module.ts`)
+
+- Importeer `DrizzleModule` als je een repository gebruikt
+- Exporteer de service als andere modules hem nodig hebben
+- Junction-tabellen worden beheerd vanuit de parent-module — geen aparte module
+
+```typescript
+@Module({
+  imports: [DrizzleModule],
+  controllers: [BotController],
+  providers: [BotService, BotRepository],
+  exports: [BotService],
+})
+export class BotModule {}
+```
+
+## 1.3 Drizzle ORM — concrete patronen
+
+Het schema staat in `src/drizzle/schema.ts`. Dit is de enige source of truth.
+
+**Prisma-migraties:** gebruik `pnpm db:generate` om migraties te genereren. Pas gegenereerde SQL-bestanden in `migrations/` NOOIT handmatig aan.
+
+**Prijsopslag:** financiële bedragen worden als **integer in centen** opgeslagen.
+- `€150.75` → `15075` in de DB
+- Conversie in de service: `Math.round(priceInEuro * 100)` bij opslaan, `/ 100` bij lezen
+
+**pgEnum:** gebruik `pgEnum` voor velden met een vaste waarde-set:
+```typescript
+// ✅ In schema.ts
+export const transactionSourceEnum = pgEnum('transaction_source', ['MANUAL', 'BOT']);
+export const decisionEnum = pgEnum('decision', ['BUY', 'SELL', 'HOLD']);
+
+// ❌ Niet als losse string
+strategyType: text('strategy_type').notNull() // te vaag voor vaste sets
+```
+
+**JSONB voor configuratie:**
+```typescript
+// ✅ Voor flexibele bot-config
+config: jsonb('config').$type<BotConfig>().notNull().default({})
+```
+
+**Relaties:** definieer altijd `relations()` naast de tabel, zodat `with: {}` werkt in queries.
+
+## 1.4 Auth & Security
+
+- `AuthGuard` en `RolesGuard` zijn **globaal** geregistreerd in `createServer.ts`
+- Standaard is elke route beveiligd — voeg `@Public()` toe om een route publiek te maken
+- Gebruik `@Roles(Role.ADMIN)` voor admin-only routes
+- Gebruik `@CurrentUser()` om de ingelogde user te lezen — nooit `request.user` direct
+
+```typescript
+// ✅ Publieke route
+@Public()
+@Get('/health')
+health() { return { status: 'ok' }; }
+
+// ✅ Admin-only
+@Roles(Role.ADMIN)
+@Post('/stocks')
+create(@Body() dto: StockRequestDto) { ... }
+
+// ✅ Ownership ophalen
+@Get('/me')
+getProfile(@CurrentUser() user: AuthUser) {
+  return this.userService.findById(user.userId);
+}
+```
+
+**Interne endpoints** (enkel aanroepbaar door FastAPI):
+- Beveiligd via `X-Internal-Api-Key` header guard
+- Nooit publiek maken via `@Public()`
+
+## 1.5 Error handling
+
+- Gooi exceptions in de **service-laag**, nooit in controllers of repositories
+- Gebruik NestJS built-in exceptions — gooi nooit ruwe `Error`-objecten
+- De globale `HttpExceptionFilter` vangt alle `HttpException` subklassen op
+- De globale `DrizzleQueryErrorFilter` vangt DB-fouten op (bv. unique constraint violations)
+
+| Situatie | Exception |
+|---|---|
+| Record niet gevonden | `NotFoundException` |
+| Geen eigendomsrecht | `ForbiddenException` |
+| Al bestaat (duplicate) | `ConflictException` |
+| Ongeldige input (niet validatie) | `BadRequestException` |
+| Niet ingelogd | `UnauthorizedException` (guard gooit dit automatisch) |
+
+## 1.6 WebSockets
+
+- Gateways staan in `src/<entiteit>/gateways/<entiteit>.gateway.ts`
+- De gateway doet enkel: `emit` naar clients + `OnGatewayConnection`/`OnGatewayDisconnect` lifecycle hooks
+- **Alle interval/business logica zit in de service**, nooit in de gateway
+
+```typescript
+// ✅ CORRECT — gateway is dumb emitter
+@WebSocketGateway({ cors: { origin: '*' } })
+export class StockGateway {
+  @WebSocketServer() server: Server;
+
+  sendStockUpdate(updates: StockUpdate[]) {
+    this.server.emit('stockPriceUpdate', updates);
+  }
+}
+
+// ✅ CORRECT — logica in service
+@Injectable()
+export class StockService implements OnModuleInit {
+  onModuleInit() {
+    setInterval(() => {
+      const updates = this.computeUpdates();
+      this.stockGateway.sendStockUpdate(updates);
+    }, 2000);
+  }
+}
+```
+
+## 1.7 HttpModule — aanroepen van FastAPI
+
+Gebruik `@nestjs/axios` + `firstValueFrom` voor HTTP-calls naar de Python AI-engine.
+
+```typescript
+// ✅ CORRECT patroon voor NestJS → FastAPI call
+import { HttpService } from '@nestjs/axios';
+import { firstValueFrom } from 'rxjs';
+
+@Injectable()
+export class BotService {
+  constructor(
+    private readonly botRepository: BotRepository,
+    private readonly httpService: HttpService,
+    private readonly configService: ConfigService,
+  ) {}
+
+  async evaluateStock(botId: number, ticker: string): Promise<ReasoningLogResponseDto> {
+    const aiUrl = this.configService.get<string>('aiEngine.url');
+    const response = await firstValueFrom(
+      this.httpService.post<ReasoningLogResponseDto>(`${aiUrl}/reasoning/evaluate`, { botId, ticker })
+    );
+    return response.data;
+  }
+}
+```
+
+## 1.8 Logging
+
+Gebruik `Logger` uit `@nestjs/common`, nooit `console.log`.
+
+```typescript
+private readonly logger = new Logger(BotService.name);
+
+// ✅
+this.logger.log(`Bot ${botId} evaluatie gestart voor ${ticker}`);
+this.logger.warn(`Evaluatie gefaald: ${error.message}`);
+this.logger.error(`Kritieke fout`, error.stack);
+
+// ❌
+console.log('bot evaluatie...');
+```
+
+## 1.9 Junction-tabellen (many-to-many)
+
+Junction-tabellen hebben GEEN eigen module/service/controller/repository.
+Ze worden beheerd als sub-resource van de parent.
+
+```
+// ✅ Watchlist_stocks als sub-resource van watchlist
+POST   /api/watchlists/:id/stocks/:stockId   → watchlist.controller.ts
+DELETE /api/watchlists/:id/stocks/:stockId   → watchlist.controller.ts
+
+// ❌ Geen aparte WatchlistStocksModule
+```
+
+---
+
+# SECTIE 2: FASTAPI BACKEND (`backend/python/`)
+
+## 2.1 Mappenstructuur
+
+```
+backend/python/
+  app/
+    api/            ← route handlers (één bestand per domein: sentiment_router.py)
+    core/
+      config.py     ← pydantic-settings BaseSettings klasse
+      deps.py       ← FastAPI dependency injection functions
+      lifespan.py   ← startup/shutdown logica (modellen laden, DB connecties)
+    models/         ← Pydantic schemas (één bestand per domein: sentiment_schema.py)
+    services/       ← business logica (één bestand per service: finbert_service.py)
+  tests/
+  Dockerfile
+  requirements.txt
+```
+
+Naamgeving per domein: `<domein>_router.py`, `<domein>_service.py`, `<domein>_schema.py`
+
+## 2.2 Concrete patronen
+
+**Config via pydantic-settings (Pydantic v2):**
+```python
+# ✅ app/core/config.py
+from pydantic_settings import BaseSettings
+
+class Settings(BaseSettings):
+    database_url: str
+    timescale_url: str
+    elasticsearch_url: str
+    ollama_url: str = "http://ollama:11434"
+    nest_api_url: str = "http://nest-api:3000"
+    environment: str = "development"
+
+    model_config = {"env_file": ".env"}
+
+settings = Settings()
+```
+
+**Pydantic v2 schemas (gebruik NOOIT v1 `class Config`):**
+```python
+# ✅
+class SentimentResponse(BaseModel):
+    ticker: str
+    score: float
+    label: str
+    model_config = ConfigDict(from_attributes=True)
+
+# ❌ Pydantic v1 stijl
+class SentimentResponse(BaseModel):
+    class Config:
+        orm_mode = True
+```
+
+**Routers:**
+```python
+# ✅ app/api/sentiment_router.py
+from fastapi import APIRouter, Depends
+from app.services.finbert_service import FinBERTService
+from app.models.sentiment_schema import SentimentRequest, SentimentResponse
+
+router = APIRouter(prefix="/sentiment", tags=["Sentiment"])
+
+@router.post("/analyze", response_model=SentimentResponse)
+async def analyze(request: SentimentRequest, service: FinBERTService = Depends()) -> SentimentResponse:
+    return await service.analyze(request.text, request.ticker)
+```
+
+**Singletons laden bij startup (niet per request):**
+```python
+# ✅ app/core/lifespan.py
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from app.services.finbert_service import FinBERTService
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.finbert = FinBERTService()  # laadt model één keer
+    await app.state.finbert.load_model()
+    yield
+    # cleanup bij shutdown
+```
+
+**Async HTTP calls naar NestJS (nooit blocking requests.get):**
+```python
+# ✅
+import httpx
+
+async def push_shock_event(event: ShockEventRequest) -> None:
+    async with httpx.AsyncClient() as client:
+        await client.post(
+            f"{settings.nest_api_url}/api/shock-events",
+            json=event.model_dump(),
+            headers={"X-Internal-Api-Key": settings.internal_api_key},
+        )
+```
+
+## 2.3 AI/ML specifieke regels
+
+- **FinBERT:** model wordt geladen in `lifespan()` als singleton — nooit bij elke request opnieuw laden
+- **Sentimentscores:** altijd genormaliseerd naar `float` tussen `-1.0` (zeer negatief) en `+1.0` (zeer positief)
+- **Ollama:** calls via `httpx` async client naar `http://ollama:11434/api/generate`
+- **LLM output:** altijd enforced als structured JSON via system prompt — nooit ruwe tekst parsen
+- **RAG volgorde:** eerst context ophalen (Elasticsearch + pgvector + TimescaleDB), dan pas LLM aanroepen
+- **GPU timeouts:** altijd `timeout=60.0` instellen op Ollama calls, met fallback error handling
+
+---
+
+# SECTIE 3: DATABASE REGELS
+
+## 3.1 PostgreSQL via Drizzle (NestJS)
+
+- Schema: `backend/nest/src/drizzle/schema.ts` — de enige source of truth
+- Migraties: gegenereerd door `pnpm db:generate`, opgeslagen in `backend/nest/migrations/`
+- **Nooit** handmatig SQL schrijven voor schema-wijzigingen — altijd via Drizzle schema + generate
+- `pgEnum` voor velden met vaste waardeset (transaction source, decision, severity, role)
+- Bedragen als `integer` in centen, nooit `float` of `decimal`
+- Timestamps als `timestamp` met `.defaultNow().notNull()`
+- Soft-delete: gebruik `deletedAt timestamp` als records bewaard moeten blijven
+
+## 3.2 TimescaleDB (FastAPI)
+
+- Gebruikt voor: historische marktkoersen (OHLCV), sentimentscores over tijd
+- Schema wordt beheerd door FastAPI (niet door Drizzle/NestJS)
+- Elke time-series tabel is een **hypertable** gepartitioneerd op `time` kolom
+- Query altijd met een tijdsbereik: nooit een full-table scan
+- Verbinding: `TIMESCALE_URL` environment variabele
+
+## 3.3 Elasticsearch (FastAPI)
+
+- Gebruikt voor: full-text search op nieuws-headlines en Reddit-posts
+- Index-namen: `financial_news`, `reddit_posts`
+- Sla NOOIT ruwe HTML op — enkel plain text
+- Elasticsearch is read-only vanuit NestJS (indien ooit nodig: via FastAPI proxy-endpoint)
+
+## 3.4 pgvector (FastAPI)
+
+- Gebruikt voor: document embeddings voor RAG memory
+- Extensie draait in dezelfde PostgreSQL instantie als Drizzle (via `CREATE EXTENSION vector`)
+- Tabel: `document_embeddings` met `embedding vector(384)` kolom
+- Similarity search: `<=>` operator (cosine distance)
+
+---
+
+# SECTIE 4: DOCKER & OMGEVING
+
+## 4.1 Service-namen (Docker intern)
+
+| Service | Interne hostnaam | Poort |
+|---|---|---|
+| NestJS API | `nest-api` | 3000 |
+| FastAPI AI engine | `python-ai` | 8000 |
+| PostgreSQL | `postgres` | 5432 |
+| TimescaleDB | `timescaledb` | 5432 |
+| Elasticsearch | `elasticsearch` | 9200 |
+| Ollama | `ollama` | 11434 |
+
+Gebruik altijd de interne hostnamen in environment variabelen, nooit `localhost`.
+
+## 4.2 Environment variabelen
+
+- Root `.env` → volledige stack (`docker-compose.yml`)
+- `backend/nest/.env` → standalone NestJS dev (`backend/nest/docker-compose.yml`)
+- `.env.example` is de template — houd deze altijd synchroon met echte `.env` variabelen
+- Secrets (`JWT_SECRET`, `DB_PASSWORD`, etc.) nooit in code of git-history
+
+## 4.3 Twee docker-compose bestanden
+
+```
+docker-compose.yml              ← volledige stack, gebruik voor integratie
+backend/nest/docker-compose.yml ← alleen NestJS + postgres, gebruik voor snelle NestJS dev
+```
+
+---
+
+# SECTIE 5: ALGEMENE CODEKWALITEITSREGELS
+
+## Commentaar
+- Geen comments die herhalen wat de code doet ("// haal de bot op", "// return result")
+- Commentaar mag enkel niet-voor-de-hand-liggende besluiten uitleggen, niet de code beschrijven
+- Gebruik Nederlands voor domeincommentaar, Engels voor technisch commentaar
+
+## Logging
+- NestJS: `private readonly logger = new Logger(ClassName.name)`
+- Python: `import logging; logger = logging.getLogger(__name__)`
+- Nooit `console.log` (NestJS) of `print` (Python) in productie-code
+
+## Naamgeving samenvatting
+
+| Context | Patroon | Voorbeeld |
+|---|---|---|
+| NestJS bestand | `<entiteit>.<laag>.ts` | `bot.service.ts` |
+| NestJS request DTO | `Create<X>RequestDto` | `CreateBotRequestDto` |
+| NestJS response DTO | `<X>ResponseDto` | `BotResponseDto` |
+| Python bestand | `<domein>_<laag>.py` | `sentiment_service.py` |
+| Python request schema | `<X>Request` | `SentimentRequest` |
+| Python response schema | `<X>Response` | `SentimentResponse` |
+
+## Wat NOOIT mag
+
+- `any` type in TypeScript
+- `print()` in Python productie-code
+- Hardcoded secrets, URLs of poorten in code (altijd via config/env)
+- Directe DB-imports in NestJS controllers of services
+- Businesslogica in NestJS controllers of repositories
+- Blocking I/O in FastAPI (asyncio-compatible libraries altijd)
+- N+1 queries (gebruik JOINs of batch-queries)
+- Ruwe DB-errors teruggeven aan de client (filters vangen dit op)

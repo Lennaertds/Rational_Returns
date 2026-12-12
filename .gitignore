@@ -1,6 +1,70 @@
+# ── Environment ────────────────────────────────────────────
 .env
+.env.*
+!.env.example
+!.env.test.example
+
+# ── Node.js / NestJS ────────────────────────────────────────
+node_modules/
+dist/
+build/
+coverage/
+coverage-e2e/
+*.js.map
+*.d.ts.map
+
+# ── Python / FastAPI ────────────────────────────────────────
 __pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+.Python
+*.egg-info/
+dist/
+*.egg
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+
+# ── Data & ML ───────────────────────────────────────────────
 data/
-*.db
 *.parquet
+*.db
+*.sqlite
+*.duckdb
+mlruns/
+.dvc/
+
+# ── Uploads (user-generated content) ───────────────────────
+backend/nest/uploads/avatars/*
+!backend/nest/uploads/avatars/.gitkeep
+
+# ── Docker ──────────────────────────────────────────────────
+docker/grafana/dashboards/*.json
+
+# ── IDE & Tools ─────────────────────────────────────────────
 .cursor/
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ── Logs ────────────────────────────────────────────────────
+*.log
+logs/
+npm-debug.log*
+pnpm-debug.log*
+
+# ── NestJS build artifacts ──────────────────────────────────
+backend/nest/dist/
+backend/nest/coverage/
+backend/nest/coverage-e2e/
+
+# ── Python build artifacts ──────────────────────────────────
+backend/python/__pycache__/
+backend/python/.pytest_cache/
