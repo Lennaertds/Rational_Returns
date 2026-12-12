@@ -183,5 +183,3 @@ Full OpenAPI documentation is available at `/docs` when running.
 | `GET /api/reasoning/bot/:botId` | Reasoning logs per bot |
 | `GET /api/shock-events` | Active shock events |
 | `GET /health` | Health check |
-
-```
