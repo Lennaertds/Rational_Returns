@@ -6,6 +6,8 @@
 
 # ── Node.js / NestJS ────────────────────────────────────────
 node_modules/
+backend/nest/node_modules/
+pnpm-lock.yaml
 dist/
 build/
 coverage/
@@ -31,10 +33,13 @@ htmlcov/
 
 # ── Data & ML ───────────────────────────────────────────────
 data/
+data/**
 *.parquet
 *.db
 *.sqlite
 *.duckdb
+*.csv
+*.arrow
 mlruns/
 .dvc/
 

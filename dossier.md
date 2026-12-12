@@ -1,30 +1,25 @@
-# 🚀 Project Rational Returns (PaperTrader AI)
+# 🚀 Project Rational Returns — Technical Architecture
+
+> **⚠️ Note:** This document describes the **planned full architecture**. See [README.md](./README.md) for the current implementation status. Several components described here (FinBERT, RAG pipeline, Llama 3 integration, OLAP analytics endpoints, frontend) are still in development.
+
 ## 1. Conceptuele Visie & Doelstelling
-### 1.1 Het Idee
 
 Rational Returns is een geavanceerd, autonoom investeringsplatform dat kwantitatieve marktinformatie combineert met diepgaande linguïstische sentimentanalyse. Waar traditionele trading bots hoofdzakelijk vertrouwen op technische indicatoren (zoals RSI of MACD), kijkt dit platform naar de onderliggende psychologie van de markt om betere beslissingen te nemen voor de lange termijn (LT).
 
-Het platform lost een fundamenteel probleem op: de overvloed aan ongestructureerde data (nieuws en sociale media) die voor menselijke investeerders onmogelijk realtime te verwerken is. Door sentimentdata te aggregeren en te correleren met historische koersen, probeert de ingebouwde AI-agent de markt niet te "daytraden", maar strategisch posities in te nemen op basis van macro-trends en thematische verschuivingen (timing the market to buy).
+Het platform lost een fundamenteel probleem op: de overvloed aan ongestructureerde data (nieuws en sociale media) die voor menselijke investeerders onmogelijk realtime te verwerken is. Door sentimentdata te aggregeren en te correleren met historische koersen, probeert de ingebouwde AI-agent de markt niet te "daytraden", maar strategisch posities in te nemen op basis van macro-trends en thematische verschuivingen.
 
 ### 1.2 Functionele Features
 
-Multi-Source Data Ingestion: Automatische extractie van numerieke beurskoersen (via yfinance) en textuele marktdata (krantenkoppen, financiële nieuwsartikelen en Reddit-communities).
-
-Thema-afzondering & Benchmarking: Het platform isoleert specifieke marktthema's en sectoren en spiegelt de prestaties continu aan een brede marktbenchmark, de S&P 500, om alpha (outperformance) te meten.
-
-Live Chat met de Trading Bot: Gebruikers kunnen via een interactieve interface rechtstreeks vragen stellen aan hun trading bot over de historische prestaties, beslissingen en marktontwikkelingen.
-
-Shock Detectie: Automatische herkenning van abnormale marktvolatiliteit of plotselinge sentiment-omslagen (black swan events), waardoor de bot direct risico-beperkende maatregelen kan nemen.
-
-Explainable AI (Reasoning Log): Elke autonome transactie die de bot initieert, wordt vergezeld door een transparant Reasoning Log. Dit logboek bevat de exacte linguïstische en numerieke justificatie (rechtvaardiging) van de LLM-agent, waardoor de keuzes van het algoritme 100% auditeerbaar en begrijpelijk zijn voor de eindgebruiker.
+- **Multi-Source Data Ingestion**: Automatische extractie van numerieke beurskoersen (via yfinance) en textuele marktdata (krantenkoppen, financiële nieuwsartikelen en Reddit-communities).
+- **Thema-afzondering & Benchmarking**: Het platform isoleert specifieke marktthema's en sectoren en spiegelt de prestaties continu aan een brede marktbenchmark, de S&P 500, om alpha (outperformance) te meten.
+- **Shock Detectie**: Automatische herkenning van abnormale marktvolatiliteit of plotselinge sentiment-omslagen (black swan events).
+- **Explainable AI (Reasoning Log)**: Elke autonome transactie die de bot initieert, wordt vergezeld door een transparant Reasoning Log met linguïstische en numerieke justificatie.
 
 ## 2. Technische Architectuur & Data Stack
 
-Het platform maakt gebruik van een **hybride dual-backend architectuur** en een state-of-the-art hybrid data-store. De volledige stack is lokaal gecontaineriseerd via Docker om onafhankelijkheid en schaalbaarheid te garanderen.
+Het platform maakt gebruik van een **hybride dual-backend architectuur** en een state-of-the-art hybrid data-store. De volledige stack is lokaal gecontaineriseerd via Docker.
 
 ### 2.1 Dual-Backend Architectuur
-
-De backend is bewust opgesplitst in twee gespecialiseerde services die via interne Docker-netwerken met elkaar communiceren:
 
 ```
 ┌─────────────────────────────────┐     ┌──────────────────────────────────┐
@@ -51,7 +46,7 @@ De backend is bewust opgesplitst in twee gespecialiseerde services die via inter
 
 ### 2.2 NestJS Backend — Operationele Kern (`backend/nest/`)
 
-De NestJS backend is de paper trading basis uit een schoolopdracht en vormt de volledig uitgewerkte transactionele laag van het platform.
+De NestJS backend is de paper trading basis en vormt de volledig uitgewerkte transactionele laag van het platform.
 
 **Tech stack:**
 - Framework: NestJS (modulair, dependency injection)
@@ -87,16 +82,16 @@ De NestJS backend is de paper trading basis uit een schoolopdracht en vormt de v
 
 ### 2.3 FastAPI Backend — AI/ML Engine (`backend/python/`)
 
-De Python backend is uitsluitend verantwoordelijk voor alles wat Python-ecosysteem vereist: ML-modellen, NLP-pipelines en LLM-integratie.
+De Python backend is verantwoordelijk voor data pipelines en (toekomstige) ML-modellen en LLM-integratie.
 
 **Tech stack:**
 - Framework: FastAPI (async, performant)
-- NLP: FinBERT (sentiment scoring van financiële teksten)
-- LLM: Ollama / Llama 3 (lokale inference via GPU)
-- Vector store: pgvector (RAG memory / embeddings)
+- NLP: FinBERT (sentiment scoring — **implementatie gepland**)
+- LLM: Ollama / Llama 3 (lokale inference — **implementatie gepland**)
+- Vector store: pgvector (RAG memory — **implementatie gepland**)
 - Time-series: TimescaleDB (historische koersen + sentiment-floats)
 - Search: Elasticsearch (full-text news & Reddit indexering)
-- Pipeline: Apache Airflow (scraper orchestratie)
+- Pipeline: Apache Airflow (scraper orchestration)
 
 ### 2.4 Storage & Database Layer (Polyglot Persistence)
 
@@ -104,27 +99,26 @@ De Python backend is uitsluitend verantwoordelijk voor alles wat Python-ecosyste
 |---|---|---|---|
 | **PostgreSQL** | RDBMS | NestJS (Drizzle) | Users, bots, portfolios, transacties, watchlists |
 | **TimescaleDB** | Time-series | FastAPI | Historische marktkoersen, sentiment-floats over tijd |
-| **Elasticsearch** | Full-text search | FastAPI | Krantenkoppen, Reddit-posts (knowledge base) |
-| **pgvector** | Vector database | FastAPI | LLM embeddings, RAG memory |
-| **DuckDB** | In-process OLAP | FastAPI (Airflow) | ETL: ruwe Parquet-data transformeren naar DB's |
+| **Elasticsearch** | Full-text search | FastAPI | Krantenkoppen, Reddit-posts |
+| **pgvector** | Vector database | FastAPI | LLM embeddings, RAG memory **(planned)** |
+| **DuckDB** | In-process OLAP | FastAPI | ETL: ruwe Parquet-data transformeren naar DB's |
 
 ### 2.5 Data Pipelines & MLOps
 
 - **Apache Airflow**: DAG-gebaseerde orchestratie van scrapers (Reddit, yfinance, nieuws)
-- **Great Expectations**: Datakwaliteitsvalidatie voor elke pipeline-stap
 - **DuckDB**: In-process ETL-engine voor lokale Parquet-verwerking
-- **MLflow + DVC**: Experiment tracking + dataset versioning
+- **Custom validator**: Data quality checks (null-checks, prijsmarges, datumvalidatie)
 
-### 2.6 Intelligence Layer
+### 2.6 Intelligence Layer **(planned)**
 
-- **FinBERT**: BERT-model getraind op financiële teksten, genereert sentimentscores
-- **Llama 3 via Ollama**: Lokale LLM op Radeon RX 9070 XT GPU
-- **RAG Engine**: FastAPI haalt relevante context op uit Elasticsearch + pgvector + TimescaleDB, injecteert dit in Llama 3 en ontvangt een gestructureerd Reasoning Log terug
+- **FinBERT**: BERT-model getraind op financiële teksten, genereert sentimentscores — *model code nog te implementeren*
+- **Llama 3 via Ollama**: Lokale LLM — *integratie nog te implementeren*
+- **RAG Engine**: FastAPI haalt relevante context op uit Elasticsearch + pgvector + TimescaleDB — *nog te implementeren*
 
 ### 2.7 Interface & Observability
 
-- **Frontend**: Next.js + React met Shadcn/ui en Recharts (koersen + FinBERT sentiment-stippen)
-- **Prometheus + Grafana**: Monitoring van beide backends, databases en Airflow DAGs
+- **Frontend**: Next.js + React met Shadcn/ui en Recharts — **nog te bouwen**
+- **Prometheus + Grafana**: Monitoring van beide backends — **configuratie nog te doen**
 
 ## 3. Projectstructuur
 
@@ -148,55 +142,47 @@ Rational_Returns/
 │   │
 │   └── python/                  # FastAPI AI/ML engine
 │       ├── app/
-│       │   ├── api/             # Route handlers (Fase 3-4)
+│       │   ├── api/             # Route handlers
 │       │   ├── core/            # Config, dependencies
 │       │   ├── models/          # Pydantic schemas
-│       │   └── services/        # FinBERT, RAG, Ollama services (Fase 3-4)
-│       ├── tests/
+│       │   ├── services/        # Scrapers, ETL, validation
+│       │   └── pipelines/       # Airflow task entry points
 │       ├── Dockerfile
 │       └── requirements.txt
 │
-├── frontend/                    # Next.js + React dashboard (Fase 5)
-├── pipelines/                   # Apache Airflow DAGs (Fase 2)
+├── frontend/                    # Next.js + React dashboard (planned)
+├── pipelines/                   # Apache Airflow DAGs
 │   └── dags/
-├── data/                        # Lokale Parquet-opslag (DuckDB ETL)
-├── docker/
-│   ├── prometheus/prometheus.yml
-│   └── grafana/
-│       ├── datasources/
-│       └── dashboards/
+├── data/                        # Lokale Parquet-opslag (gitignored)
+├── docker/                      # Docker configs
 ├── docker-compose.yml           # Volledige stack (alle services)
 └── .env.example                 # Template voor environment variabelen
 ```
 
 ## 4. Implementatie Strategie & Incrementele Opbouw
 
-**Fase 1 (Huidig): Fundament & Integratie**
+**Fase 1 (Huidig): Fundament & Integratie** ✅ Complete
 - NestJS paper trading backend geïntegreerd als operationele kern
 - Dual-backend Docker Compose opzetten (NestJS + FastAPI + alle databases)
 - Drizzle schema valideren en uitbreiden voor Rational Returns use cases
 - FastAPI skeleton opzetten met health endpoint
 
-**Fase 2: Data Ingestion & Orchestratie**
+**Fase 2: Data Ingestion & Orchestratie** ✅ Complete
 - Python scrapers bouwen voor Reddit (PRAW) en yfinance
 - Apache Airflow DAGs configureren voor automatische scheduling
-- Great Expectations validatieregels instellen
+- Data validation pipelines
 - DuckDB ETL pipelines naar TimescaleDB en Elasticsearch
 
-**Fase 3: NLP Pipeline & Enrichment**
-- FinBERT pre-processor implementeren in FastAPI
-- Sentiment-scores opslaan in TimescaleDB
-- Teksten indexeren in Elasticsearch
-- Embeddings genereren en opslaan in pgvector
+**Fase 3: NLP Pipeline & Enrichment** 🟡 In Progress
+- FinBERT sentiment service in FastAPI — nog te implementeren
+- Sentiment-scores opslaan in TimescaleDB — nog te implementeren
+- Embedding generation — nog te implementeren
 
-**Fase 4: Core Agent & RAG Integratie**
-- Ollama configureren met Llama 3 (GPU-accelerated)
+**Fase 4: Core Agent & RAG Integratie** 🔜 Planned
+- Ollama configureren met Llama 3
 - RAG-service bouwen in FastAPI: context ophalen + Llama 3 aanroepen
-- NestJS uitbreiden: bot-beslissingen triggeren FastAPI RAG endpoint
-- Reasoning Logs opslaan in PostgreSQL (nieuw schema)
+- Reasoning Logs endpoint integratie
 
-**Fase 5: Frontend Dashboard & Observability**
+**Fase 5: Frontend Dashboard & Observability** 🔜 Planned
 - Next.js dashboard met Shadcn/ui en Recharts
-- Koersgrafiek verrijkt met FinBERT sentiment-stippen
-- Reasoning Log popup per transactie
-- Grafana dashboards voor infrastructuurmonitoring
+- Prometheus + Grafana provisioning
